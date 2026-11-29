@@ -144,6 +144,13 @@ export interface TypeGeneratorOptions {
   readonly sanitizeEnums?: boolean;
 
   /**
+   * Emit enums as constant objects and literal union types for TypeScript
+   * runtimes that only strip types. Keep this disabled for jsii output.
+   * @default false
+   */
+  readonly erasableEnums?: boolean;
+
+  /**
    * Given a definition name, render the type name to be emitted by that definition.
    *
    * When `emitType` is invoked, the type name to be emitted is provided by the caller.
@@ -240,6 +247,7 @@ export class TypeGenerator {
   private readonly toJson: boolean;
   private readonly toJsonInternal: boolean;
   private readonly sanitizeEnums: boolean;
+  private readonly erasableEnums: boolean;
   private readonly renderTypeName: (def: string) => string;
   private readonly transformations: SchemaTransformations;
   private readonly emitRegexValidation: boolean;
@@ -255,6 +263,7 @@ export class TypeGenerator {
     this.toJson = options.toJson ?? true;
     this.toJsonInternal = options.toJsonInternal ?? false;
     this.sanitizeEnums = options.sanitizeEnums ?? false;
+    this.erasableEnums = options.erasableEnums ?? false;
     this.renderTypeName = options.renderTypeName ?? DEFAULT_RENDER_TYPE_NAME;
     this.transformations = options.transformations ?? {};
     this.emitRegexValidation = options.emitRegexValidation ?? false;
@@ -685,9 +694,11 @@ export class TypeGenerator {
 
       this.emitDescription(code, structFqn, def.description);
 
-      code.openBlock(`export enum ${typeName}`);
+      const declaration = this.erasableEnums ? `export const ${typeName} =` : `export enum ${typeName}`;
+      code.openBlock(declaration);
 
       const processedValues = new Set<string>();
+      const reverseMappings: string[] = [];
 
       // Get enum value descriptions if available
       const enumValueDescriptions: Record<string, string> = (def as any)['x-json2jsii-enumValueDescriptions'] || {};
@@ -723,10 +734,24 @@ export class TypeGenerator {
         } else {
           code.line(`/** ${value} */`);
         }
-        code.line(`${memberName} = ${JSON.stringify(value)},`);
+        const literal = JSON.stringify(value);
+        const separator = this.erasableEnums ? ':' : ' =';
+        code.line(`${memberName}${separator} ${literal},`);
+        if (this.erasableEnums && typeof value === 'number') {
+          reverseMappings.push(`[${literal}]: ${JSON.stringify(memberName)},`);
+        }
       }
 
-      code.closeBlock();
+      if (this.erasableEnums) {
+        for (const mapping of reverseMappings) {
+          code.line(mapping);
+        }
+        code.close('} as const;');
+        // Only named members contribute values to the union.
+        code.line(`export type ${typeName} = (typeof ${typeName})[keyof typeof ${typeName} & string];`);
+      } else {
+        code.closeBlock();
+      }
 
       return emitted;
     });
