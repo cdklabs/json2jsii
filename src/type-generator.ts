@@ -702,7 +702,7 @@ export class TypeGenerator {
         // If enums of same value exists, then we choose one of them and skip adding others
         // since that would cause conflict
         const lowerCaseValue = value?.toString().toLowerCase();
-        if (lowerCaseValue && !processedValues.has(lowerCaseValue)) {
+        if (lowerCaseValue !== undefined && !processedValues.has(lowerCaseValue)) {
           processedValues.add(lowerCaseValue);
         } else {
           continue;
