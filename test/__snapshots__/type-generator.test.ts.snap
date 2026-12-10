@@ -332,6 +332,45 @@ export enum FqnOfTestTypeChars {
 "
 `;
 
+exports[`enums has an empty string value 1`] = `
+"/**
+ * @schema fqn.of.TestType
+ */
+export interface TestType {
+  /**
+   * @schema fqn.of.TestType#Policy
+   */
+  readonly policy?: FqnOfTestTypePolicy;
+}
+
+/**
+ * Converts an object of type 'TestType' to JSON representation.
+ */
+/* eslint-disable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+export function toJson_TestType(obj: TestType | undefined): Record<string, any> | undefined {
+  if (obj === undefined) { return undefined; }
+  const result = {
+    'Policy': obj.policy,
+  };
+  // filter undefined values
+  return Object.entries(result).reduce((r, i) => (i[1] === undefined) ? r : ({ ...r, [i[0]]: i[1] }), {});
+}
+/* eslint-enable max-len, @stylistic/max-len, quote-props, @stylistic/quote-props */
+
+/**
+ * @schema FqnOfTestTypePolicy
+ */
+export enum FqnOfTestTypePolicy {
+  /**  */
+  VALUE_ = \\"\\",
+  /** Always */
+  ALWAYS = \\"Always\\",
+  /** Never */
+  NEVER = \\"Never\\",
+}
+"
+`;
+
 exports[`enums has integer values 1`] = `
 "/**
  * @schema fqn.of.TestType
