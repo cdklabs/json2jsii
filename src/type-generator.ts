@@ -160,6 +160,22 @@ export interface TypeGeneratorOptions {
   readonly renderTypeName?: (def: string) => string;
 
   /**
+   * Renders the name of a property whose name jsii prohibits.
+   *
+   * jsii doesn't allow properties named `build`, `equals` or `hashCode` (in any casing), so these properties
+   * are renamed. The `toJson_*` functions still write the original names.
+   *
+   * The function receives the camelCase name of the property (e.g. `build`) and its fully qualified name in the
+   * schema, as shown in its `@schema` tag (e.g. `Foo#build`). It returns the name to use, or `undefined` for the
+   * default name. To compile with jsii, the name must be camelCase and must not be one of the prohibited names.
+   * An error is thrown if another property of the same struct already has the name.
+   *
+   * @default - `Value` is appended (e.g. `buildValue`), followed by a number if another property of the same
+   * struct already has that name (e.g. `buildValue2`)
+   */
+  readonly renderProhibitedMemberName?: (name: string, fqn: string) => string | undefined;
+
+  /**
    * Schemas often define a type in ways that make sense for a schema, but may produce convoluted typescript/jsii code.
    * In many cases it is possible to transform these definitions into a semantically identically but simpler version,
    * which will produce "nicer" code.
@@ -241,6 +257,7 @@ export class TypeGenerator {
   private readonly toJsonInternal: boolean;
   private readonly sanitizeEnums: boolean;
   private readonly renderTypeName: (def: string) => string;
+  private readonly renderProhibitedMemberName?: (name: string, fqn: string) => string | undefined;
   private readonly transformations: SchemaTransformations;
   private readonly emitRegexValidation: boolean;
 
@@ -256,6 +273,7 @@ export class TypeGenerator {
     this.toJsonInternal = options.toJsonInternal ?? false;
     this.sanitizeEnums = options.sanitizeEnums ?? false;
     this.renderTypeName = options.renderTypeName ?? DEFAULT_RENDER_TYPE_NAME;
+    this.renderProhibitedMemberName = options.renderProhibitedMemberName;
     this.transformations = options.transformations ?? {};
     this.emitRegexValidation = options.emitRegexValidation ?? false;
 
@@ -635,7 +653,7 @@ export class TypeGenerator {
 
     // jsii doesn't allow some member names (e.g. `build`), so these properties are renamed
     if (PROHIBITED_MEMBER_NAMES.includes(name.toLowerCase())) {
-      name = this.renameProhibitedMember(name, originalName, structDef);
+      name = this.renameProhibitedMember(name, originalName, structFqn, structDef);
     }
 
     const propertyFqn = this.propertyFqn(structFqn, name);
@@ -659,15 +677,30 @@ export class TypeGenerator {
   }
 
   /**
-   * Renames a property whose name jsii prohibits by appending `Value`, plus a number if another
-   * property already has that name.
+   * Renames a property whose name jsii prohibits. Uses `renderProhibitedMemberName` if it returns a name,
+   * and otherwise appends `Value`, plus a number if another property already has that name.
    */
-  private renameProhibitedMember(name: string, originalName: string, structDef: JSONSchema4): string {
+  private renameProhibitedMember(name: string, originalName: string, structFqn: string, structDef: JSONSchema4): string {
+    const fqn = `${structFqn}#${originalName}`;
+
     // The names of the other properties of this struct. Checking all of them, and not only the ones
-    // emitted so far, keeps the new name independent of the order of the properties.
+    // emitted so far, keeps the new name independent of the order of the properties. Prohibited
+    // names are left out, since those properties are renamed too.
     const otherNames = Object.keys(structDef.properties ?? {})
       .filter(p => p !== originalName)
-      .map(normalizePropertyName);
+      .map(normalizePropertyName)
+      .filter(n => !PROHIBITED_MEMBER_NAMES.includes(n.toLowerCase()));
+
+    const customName = this.renderProhibitedMemberName?.(name, fqn);
+    if (customName !== undefined) {
+      if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(customName)) {
+        throw new Error(`renderProhibitedMemberName returned "${customName}" for ${fqn}, which is not a valid property name`);
+      }
+      if (otherNames.includes(customName) || this.emittedProperties.has(this.propertyFqn(structFqn, customName))) {
+        throw new Error(`renderProhibitedMemberName returned "${customName}" for ${fqn}, but another property of ${structFqn} already has that name`);
+      }
+      return customName;
+    }
 
     // `Value` keeps the name camelCase, which jsii requires
     let renamed = `${name}Value`;

@@ -182,6 +182,118 @@ describe('prohibited member names', () => {
       expect(output).toContain("'buildValue2': obj.buildValue2,");
     });
   });
+
+  describe('renderProhibitedMemberName', () => {
+    test('chooses the name of a prohibited property', async () => {
+      const schema: JSONSchema4 = {
+        type: 'object',
+        properties: {
+          build: { type: 'object', properties: { name: { type: 'string' } } },
+          HashCode: { type: 'number' },
+          name: { type: 'string' },
+        },
+      };
+      const calls = new Array<[string, string]>();
+
+      const gen = TypeGenerator.forStruct('TestStruct', schema, {
+        renderProhibitedMemberName: (name, fqn) => {
+          calls.push([name, fqn]);
+          return fqn === 'TestStruct#build' ? 'buildConfig' : undefined;
+        },
+      });
+      const output = await generate(gen);
+
+      // only called for prohibited names, with the camelCase name and the schema fqn
+      expect(calls).toEqual([['build', 'TestStruct#build'], ['hashCode', 'TestStruct#HashCode']]);
+      expect(output).toContain('readonly buildConfig?: TestStructBuild;');
+      // `undefined` keeps the default name
+      expect(output).toContain('readonly hashCodeValue?: number;');
+      expect(output).toContain("'build': toJson_TestStructBuild(obj.buildConfig),");
+      expect(output).toContain("'HashCode': obj.hashCodeValue,");
+    });
+
+    test('can bring back the trailing underscore', () => {
+      const schema: JSONSchema4 = {
+        type: 'object',
+        properties: {
+          build: { type: 'string' },
+        },
+      };
+
+      const output = TypeGenerator.forStruct('TestStruct', schema, {
+        renderProhibitedMemberName: name => `${name}_`,
+      }).render();
+
+      expect(output).toContain('readonly build_?: string;');
+      expect(output).toContain("'build': obj.build_,");
+    });
+
+    test('fails if another property already has the name', () => {
+      const schema: JSONSchema4 = {
+        type: 'object',
+        properties: {
+          build: { type: 'boolean' },
+          buildConfig: { type: 'string' },
+        },
+      };
+
+      const gen = TypeGenerator.forStruct('TestStruct', schema, {
+        renderProhibitedMemberName: () => 'buildConfig',
+      });
+
+      expect(() => gen.render()).toThrow('renderProhibitedMemberName returned "buildConfig" for TestStruct#build, but another property of TestStruct already has that name');
+    });
+
+    test("can use another prohibited property's name, since that property is renamed too", () => {
+      const schema: JSONSchema4 = {
+        type: 'object',
+        properties: {
+          build: { type: 'boolean' },
+          equals: { type: 'boolean' },
+        },
+      };
+
+      const output = TypeGenerator.forStruct('TestStruct', schema, {
+        renderProhibitedMemberName: (_, fqn) => (fqn === 'TestStruct#build' ? 'equals' : undefined),
+      }).render();
+
+      expect(output).toContain("'build': obj.equals,");
+      expect(output).toContain("'equals': obj.equalsValue,");
+    });
+
+    test('fails if two properties get the same name', () => {
+      const schema: JSONSchema4 = {
+        type: 'object',
+        properties: {
+          build: { type: 'boolean' },
+          equals: { type: 'boolean' },
+        },
+      };
+
+      const gen = TypeGenerator.forStruct('TestStruct', schema, {
+        renderProhibitedMemberName: () => 'flag',
+      });
+
+      expect(() => gen.render()).toThrow('renderProhibitedMemberName returned "flag" for TestStruct#equals, but another property of TestStruct already has that name');
+    });
+
+    test('fails if the name is not a valid property name', () => {
+      const schema: JSONSchema4 = {
+        type: 'object',
+        properties: {
+          build: { type: 'boolean' },
+        },
+      };
+
+      for (const name of ['', 'build config', '1build']) {
+        const gen = TypeGenerator.forStruct('TestStruct', schema, {
+          renderProhibitedMemberName: () => name,
+        });
+
+        expect(() => gen.render()).toThrow(`renderProhibitedMemberName returned "${name}" for TestStruct#build, which is not a valid property name`);
+      }
+    });
+  });
 });
 
 
