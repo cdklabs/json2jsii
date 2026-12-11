@@ -132,6 +132,56 @@ describe('prohibited member names', () => {
       expect(output).toContain("'hashCode': obj.hashCodeValue,");
     });
   });
+
+  describe('conflicts with other properties', () => {
+    test('a number is added if another property already has the new name', async () => {
+      const schema: JSONSchema4 = {
+        type: 'object',
+        properties: {
+          build: { type: 'boolean' },
+          buildValue: { type: 'string' },
+        },
+      };
+
+      const gen = TypeGenerator.forStruct('TestStruct', schema);
+      const output = await generate(gen);
+
+      expect(output).toContain('readonly buildValue2?: boolean;');
+      expect(output).toContain('readonly buildValue?: string;');
+      expect(output).toContain("'build': obj.buildValue2,");
+      expect(output).toContain("'buildValue': obj.buildValue,");
+    });
+
+    test('the new name does not depend on the order of the properties', () => {
+      const build: JSONSchema4 = { type: 'boolean' };
+      const buildValue: JSONSchema4 = { type: 'string' };
+
+      const first = TypeGenerator.forStruct('TestStruct', { type: 'object', properties: { build, buildValue } }).render();
+      const last = TypeGenerator.forStruct('TestStruct', { type: 'object', properties: { buildValue, build } }).render();
+
+      for (const output of [first, last]) {
+        expect(output).toContain("'build': obj.buildValue2,");
+        expect(output).toContain("'buildValue': obj.buildValue,");
+      }
+    });
+
+    test('the number goes up until the name is free', () => {
+      const schema: JSONSchema4 = {
+        type: 'object',
+        properties: {
+          build: { type: 'boolean' },
+          build_value: { type: 'string' },
+          buildValue2: { type: 'string' },
+        },
+      };
+
+      const output = TypeGenerator.forStruct('TestStruct', schema).render();
+
+      expect(output).toContain("'build': obj.buildValue3,");
+      expect(output).toContain("'build_value': obj.buildValue,");
+      expect(output).toContain("'buildValue2': obj.buildValue2,");
+    });
+  });
 });
 
 

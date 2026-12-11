@@ -630,24 +630,12 @@ export class TypeGenerator {
 
   private emitProperty(code: Code, name: string, propDef: JSONSchema4, structFqn: string, structDef: JSONSchema4, toJson: ToJsonFunction) {
     const originalName = name;
-
-    // if the name starts with '$' (like $ref or $schema), we remove the "$"
-    // and it's the same deal - will produce invalid output
-    if (name.startsWith('$')) {
-      name = name.substring(1);
-    }
-
-    // Replace slashes with underscores (for property names liks 'kubernetes/io')
-    name = name.replace(/\//, '_');
-
-    // convert the name to camel case so it's compatible with JSII
-    name = camelCase(name);
+    name = normalizePropertyName(name);
     const camelCaseName = name;
 
-    // if the name conflicts with a prohibited member name, append a suffix that keeps
-    // it camelCase, which jsii requires (e.g. `build` becomes `buildValue`)
+    // jsii doesn't allow some member names (e.g. `build`), so these properties are renamed
     if (PROHIBITED_MEMBER_NAMES.includes(name.toLowerCase())) {
-      name = name + 'Value';
+      name = this.renameProhibitedMember(name, originalName, structDef);
     }
 
     const propertyFqn = this.propertyFqn(structFqn, name);
@@ -659,7 +647,7 @@ export class TypeGenerator {
     }
 
     this.emitDescription(code, `${structFqn}#${originalName}`, propDef.description);
-    // only the member needs the suffix, so name the property's type without it (e.g. `FooBuild`)
+    // name the property's type after its camelCase name, not the renamed member (e.g. `FooBuild`)
     const propertyType = this.typeForProperty(`${structFqn}.${camelCaseName}`, propDef);
     const required = this.isPropertyRequired(originalName, structDef);
     const optional = required ? '' : '?';
@@ -668,6 +656,25 @@ export class TypeGenerator {
 
     toJson.addField(originalName, name, propertyType.toJson, this.emitRegexValidation ? propDef.pattern : undefined);
     this.emittedProperties.add(propertyFqn);
+  }
+
+  /**
+   * Renames a property whose name jsii prohibits by appending `Value`, plus a number if another
+   * property already has that name.
+   */
+  private renameProhibitedMember(name: string, originalName: string, structDef: JSONSchema4): string {
+    // The names of the other properties of this struct. Checking all of them, and not only the ones
+    // emitted so far, keeps the new name independent of the order of the properties.
+    const otherNames = Object.keys(structDef.properties ?? {})
+      .filter(p => p !== originalName)
+      .map(normalizePropertyName);
+
+    // `Value` keeps the name camelCase, which jsii requires
+    let renamed = `${name}Value`;
+    for (let i = 2; otherNames.includes(renamed); i++) {
+      renamed = `${name}Value${i}`;
+    }
+    return renamed;
   }
 
   private emitEnum(typeName: string, def: JSONSchema4, structFqn: string): EmittedType {
@@ -838,6 +845,23 @@ function supportedUnionOptionType(type: any): type is string {
 
 function pascalCase(s: string): string {
   return camelCase(s, { pascalCase: true });
+}
+
+/**
+ * Converts the name of a property in the schema to a camelCase name, which jsii requires.
+ */
+function normalizePropertyName(name: string): string {
+  // if the name starts with '$' (like $ref or $schema), we remove the "$"
+  // and it's the same deal - will produce invalid output
+  if (name.startsWith('$')) {
+    name = name.substring(1);
+  }
+
+  // Replace slashes with underscores (for property names liks 'kubernetes/io')
+  name = name.replace(/\//, '_');
+
+  // convert the name to camel case so it's compatible with JSII
+  return camelCase(name);
 }
 
 interface EmittedType {
