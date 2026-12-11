@@ -642,10 +642,12 @@ export class TypeGenerator {
 
     // convert the name to camel case so it's compatible with JSII
     name = camelCase(name);
+    const camelCaseName = name;
 
-    // if the name conflicts with a prohibited member name, append underscore
+    // if the name conflicts with a prohibited member name, append a suffix that keeps
+    // it camelCase, which jsii requires (e.g. `build` becomes `buildValue`)
     if (PROHIBITED_MEMBER_NAMES.includes(name.toLowerCase())) {
-      name = name + '_';
+      name = name + 'Value';
     }
 
     const propertyFqn = this.propertyFqn(structFqn, name);
@@ -657,7 +659,8 @@ export class TypeGenerator {
     }
 
     this.emitDescription(code, `${structFqn}#${originalName}`, propDef.description);
-    const propertyType = this.typeForProperty(`${structFqn}.${name}`, propDef);
+    // only the member needs the suffix, so name the property's type without it (e.g. `FooBuild`)
+    const propertyType = this.typeForProperty(`${structFqn}.${camelCaseName}`, propDef);
     const required = this.isPropertyRequired(originalName, structDef);
     const optional = required ? '' : '?';
 

@@ -1,10 +1,13 @@
 import * as fc from 'fast-check';
 import { JSONSchema4 } from 'json-schema';
+import { generate } from './util';
 import { TypeGenerator } from '../src';
+
+jest.setTimeout(3 * 60_000); // 3min
 
 describe('prohibited member names', () => {
   describe('unit tests', () => {
-    test("'build' property becomes 'build_'", () => {
+    test("'build' property becomes 'buildValue'", () => {
       const schema: JSONSchema4 = {
         type: 'object',
         properties: {
@@ -15,11 +18,11 @@ describe('prohibited member names', () => {
       const gen = TypeGenerator.forStruct('TestStruct', schema);
       const output = gen.render();
 
-      expect(output).toContain('readonly build_?:');
+      expect(output).toContain('readonly buildValue?:');
       expect(output).not.toMatch(/readonly build\?:/);
     });
 
-    test("'equals' property becomes 'equals_'", () => {
+    test("'equals' property becomes 'equalsValue'", () => {
       const schema: JSONSchema4 = {
         type: 'object',
         properties: {
@@ -30,11 +33,11 @@ describe('prohibited member names', () => {
       const gen = TypeGenerator.forStruct('TestStruct', schema);
       const output = gen.render();
 
-      expect(output).toContain('readonly equals_?:');
+      expect(output).toContain('readonly equalsValue?:');
       expect(output).not.toMatch(/readonly equals\?:/);
     });
 
-    test("'hashcode' property becomes 'hashcode_'", () => {
+    test("'hashcode' property becomes 'hashcodeValue'", () => {
       const schema: JSONSchema4 = {
         type: 'object',
         properties: {
@@ -45,7 +48,7 @@ describe('prohibited member names', () => {
       const gen = TypeGenerator.forStruct('TestStruct', schema);
       const output = gen.render();
 
-      expect(output).toContain('readonly hashcode_?:');
+      expect(output).toContain('readonly hashcodeValue?:');
       expect(output).not.toMatch(/readonly hashcode\?:/);
     });
 
@@ -79,8 +82,8 @@ describe('prohibited member names', () => {
       const gen = TypeGenerator.forStruct('TestStruct', schema);
       const output = gen.render();
 
-      // The toJson function should map build_ back to 'build'
-      expect(output).toContain("'build': obj.build_");
+      // The toJson function should map buildValue back to 'build'
+      expect(output).toContain("'build': obj.buildValue");
       expect(output).toContain("'name': obj.name");
     });
 
@@ -98,10 +101,35 @@ describe('prohibited member names', () => {
       const output = gen.render();
 
       // After camelCase conversion, these become 'build', 'equals', 'hashCode'
-      // which should be renamed to 'build_', 'equals_', 'hashCode_'
-      expect(output).toContain('readonly build_?:');
-      expect(output).toContain('readonly equals_?:');
-      expect(output).toContain('readonly hashCode_?:');
+      // which should be renamed to 'buildValue', 'equalsValue', 'hashCodeValue'
+      expect(output).toContain('readonly buildValue?:');
+      expect(output).toContain('readonly equalsValue?:');
+      expect(output).toContain('readonly hashCodeValue?:');
+    });
+
+    test('renamed properties compile with jsii', async () => {
+      const schema: JSONSchema4 = {
+        type: 'object',
+        properties: {
+          build: { type: 'object', properties: { name: { type: 'string' } } },
+          equals: { type: 'boolean' },
+          hashCode: { type: 'number' },
+        },
+      };
+
+      const gen = TypeGenerator.forStruct('TestStruct', schema);
+      // generate() fails if jsii rejects the generated code
+      const output = await generate(gen);
+
+      expect(output).toContain('readonly buildValue?: TestStructBuild;');
+      expect(output).toContain('readonly equalsValue?: boolean;');
+      expect(output).toContain('readonly hashCodeValue?: number;');
+      expect(output).not.toMatch(/readonly (build|equals|hashCode)_\?:/);
+
+      // toJson writes the original keys
+      expect(output).toContain("'build': toJson_TestStructBuild(obj.buildValue),");
+      expect(output).toContain("'equals': obj.equalsValue,");
+      expect(output).toContain("'hashCode': obj.hashCodeValue,");
     });
   });
 });
@@ -115,14 +143,14 @@ describe('prohibited member names - property tests', () => {
   const PROHIBITED_NAMES = ['build', 'equals', 'hashcode'];
 
   /**
-   * Property 1: Prohibited names get underscore suffix
+   * Property 1: Prohibited names get a 'Value' suffix
    * Validates: Requirements 1.1
    *
    * For any property name that, after camelCase conversion, matches a prohibited
    * member name (case-insensitive), the emitted TypeScript property name SHALL
-   * have an underscore suffix appended.
+   * have a 'Value' suffix appended.
    */
-  test('Property 1: Prohibited names get underscore suffix', () => {
+  test('Property 1: Prohibited names get a Value suffix', () => {
     fc.assert(
       fc.property(
         fc.constantFrom(...PROHIBITED_NAMES),
@@ -137,8 +165,8 @@ describe('prohibited member names - property tests', () => {
           const gen = TypeGenerator.forStruct('TestStruct', schema);
           const output = gen.render();
 
-          // The property should be renamed with underscore suffix
-          expect(output).toContain(`readonly ${prohibitedName}_?:`);
+          // The property should be renamed with a 'Value' suffix
+          expect(output).toContain(`readonly ${prohibitedName}Value?:`);
           // The original name should not appear as a property
           expect(output).not.toMatch(new RegExp(`readonly ${prohibitedName}\\?:`));
         },
@@ -182,8 +210,8 @@ describe('prohibited member names - property tests (continued)', () => {
           const output = gen.render();
 
           // For lowercase-only alphabetic names, camelCase conversion is identity
-          // The property should NOT have underscore suffix
-          expect(output).not.toContain(`readonly ${propertyName}_?:`);
+          // The property should NOT have the 'Value' suffix
+          expect(output).not.toContain(`readonly ${propertyName}Value?:`);
           // The property should appear with its original name
           expect(output).toContain(`readonly ${propertyName}?:`);
         },
