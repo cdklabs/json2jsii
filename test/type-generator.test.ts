@@ -513,6 +513,15 @@ describe('enums', () => {
       },
     },
   });
+
+  which('has an empty string value', {
+    properties: {
+      Policy: {
+        type: 'string',
+        enum: ['', 'Always', 'Never'],
+      },
+    },
+  });
 });
 
 which('primitives', {
