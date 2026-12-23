@@ -5,6 +5,21 @@ import { which } from './which';
 
 jest.setTimeout(3 * 60_000); // 3min
 
+test('emits erasable enums with the original member names and numeric reverse mappings', () => {
+  const gen = new TypeGenerator({ erasableEnums: true });
+  gen.emitType('Mode', { type: 'string', enum: ['read-only', 'write'] });
+  gen.emitType('Status', { type: 'integer', enum: [-1, 1] });
+
+  const output = gen.render();
+  expect(output).toContain('export const Mode = {\n  /** read-only */\n  READ_HYPHEN_ONLY: "read-only",');
+  expect(output).toContain('export type Mode = (typeof Mode)[keyof typeof Mode & string];');
+  expect(output).toContain('export const Status = {');
+  expect(output).toContain('[-1]: "VALUE_HYPHEN_1",');
+  expect(output).toContain('[1]: "VALUE_1",');
+  expect(output).toContain('export type Status = (typeof Status)[keyof typeof Status & string];');
+  expect(output).not.toContain('export enum');
+});
+
 describe('unions', () => {
 
   which('include primitives', {
