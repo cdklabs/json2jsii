@@ -155,7 +155,7 @@ export interface TypeGeneratorOptions {
    * For example, if a complex type references a namespaced definition like `api.group.Foo`, we'd like to control
    * how to translate `api.group.Foo`, which is an illegal typename, into a legal one.
    *
-   * @default - Only dot namespacing is handled by default. Elements between dots are pascal cased and concatenated.
+   * @default - Pascal case and concatenate the parts of a dotted name or a nested definition path.
    */
   readonly renderTypeName?: (def: string) => string;
 
@@ -272,7 +272,7 @@ export class TypeGenerator {
     this.toJson = options.toJson ?? true;
     this.toJsonInternal = options.toJsonInternal ?? false;
     this.sanitizeEnums = options.sanitizeEnums ?? false;
-    this.renderTypeName = options.renderTypeName ?? DEFAULT_RENDER_TYPE_NAME;
+    this.renderTypeName = options.renderTypeName ?? (name => DEFAULT_RENDER_TYPE_NAME(name.replace(/\/|~[01]/g, '.')));
     this.renderProhibitedMemberName = options.renderProhibitedMemberName;
     this.transformations = options.transformations ?? {};
     this.emitRegexValidation = options.emitRegexValidation ?? false;
@@ -847,12 +847,21 @@ export class TypeGenerator {
     }
 
     const lookup = extractDefinitionName(ref);
-    const found = this.definitions[lookup];
-    if (!found) {
-      throw new Error(`unable to find a definition for the $ref "${lookup}"`);
+    // Keep exact matches for schemas that use slashes in definition names.
+    if (Object.prototype.hasOwnProperty.call(this.definitions, lookup)) {
+      return this.definitions[lookup];
     }
 
-    return found;
+    let found: unknown = this.definitions;
+    for (const part of lookup.split('/')) {
+      const key = part.replace(/~1/g, '/').replace(/~0/g, '~');
+      if (!found || typeof found !== 'object' || !Object.prototype.hasOwnProperty.call(found, key)) {
+        throw new Error(`unable to find a definition for the $ref "${lookup}"`);
+      }
+      found = (found as Record<string, unknown>)[key];
+    }
+
+    return found as JSONSchema4;
   }
 
   private isPropertyRequired(property: string, structDef: JSONSchema4) {
