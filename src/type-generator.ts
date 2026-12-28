@@ -209,8 +209,10 @@ export class TypeGenerator {
    */
   public static normalizeTypeName(typeName: string) {
 
-    // Handle kebab-case first
-    const stage1 = typeName.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join('');
+    // Handle kebab-case and pluralized acronyms first
+    const stage1 = normalizePluralAcronyms(
+      typeName.split('-').map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(''),
+    );
 
     // start with the full string and then use the regex to match all-caps sequences.
     const re = /([A-Z]+)(?:[^a-z]|$)/g;
@@ -876,8 +878,19 @@ function supportedUnionOptionType(type: any): type is string {
   return type && typeof(type) === 'string' && PRIMITIVE_TYPES.includes(type);
 }
 
+/**
+ * Converts pluralized acronyms (e.g. "CRDs", "CPUs", "IDs") to title-cased
+ * words ("Crds", "Cpus", "Ids") so camelCase / PascalCase normalization does
+ * not split the trailing uppercase letter + "s" into a separate word.
+ */
+function normalizePluralAcronyms(name: string): string {
+  return name.replace(/([A-Z]{2,})s(?![a-z])/g, (_, acronym: string) => {
+    return `${acronym[0]}${acronym.slice(1).toLowerCase()}s`;
+  });
+}
+
 function pascalCase(s: string): string {
-  return camelCase(s, { pascalCase: true });
+  return camelCase(normalizePluralAcronyms(s), { pascalCase: true });
 }
 
 /**
@@ -894,7 +907,7 @@ function normalizePropertyName(name: string): string {
   name = name.replace(/\//, '_');
 
   // convert the name to camel case so it's compatible with JSII
-  return camelCase(name);
+  return camelCase(normalizePluralAcronyms(name));
 }
 
 interface EmittedType {
